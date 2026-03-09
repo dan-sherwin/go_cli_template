@@ -1,11 +1,11 @@
 <component name="ProjectRunConfigurationManager">
   <configuration default="false" name="go build main.go" type="GoApplicationRunConfiguration" factoryName="Go Application" nameIsGenerated="true">
-    <module name="go_service_template" />
+    <module name="go_cli_template" />
     <working_directory value="$PROJECT_DIR$" />
-    <go_parameters value="-o $ProjectFileDir$/build/service_template" />
-    <parameters value="run" />
+    <go_parameters value="-o $ProjectFileDir$/build/cli_app" />
+    <parameters value="--help" />
     <kind value="FILE" />
-    <package value="scm.dev.dsherwin.net/dsherwin/go_service_template" />
+    <package value="scm.dev.dsherwin.net/dsherwin/go_cli_template" />
     <directory value="$PROJECT_DIR$" />
     <filePath value="$PROJECT_DIR$/cmd/main.go" />
     <output_directory value="$PROJECT_DIR$/build" />

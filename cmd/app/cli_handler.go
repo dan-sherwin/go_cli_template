@@ -3,7 +3,7 @@ package app
 import (
 	"os"
 
-	"scm.dev.dsherwin.net/dsherwin/go_service_template/cmd/app/consts"
+	"scm.dev.dsherwin.net/dsherwin/go_cli_template/cmd/app/consts"
 
 	"github.com/alecthomas/kong"
 	"github.com/dan-sherwin/go-app-settings"
@@ -14,8 +14,6 @@ type (
 	CLIConfig struct {
 		app_settings.SettingsDef
 		Commands
-		Run RunCommand `cmd:"" help:"Run application in foreground"`
-		ServiceDef
 		InstallCompletions kongplete.InstallCompletions `cmd:"" name:"completionscript" help:"Install shell completions (bash|zsh|fish)." hidden:""`
 	}
 )

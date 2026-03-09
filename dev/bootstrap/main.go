@@ -319,18 +319,14 @@ func updateReadme(cwd, oldModule, newModule, newApp string) {
 	var b strings.Builder
 	b.WriteString("# ")
 	b.WriteString(appName)
-	b.WriteString(" — Go service with CLI, RPC, HTTP, logging, and systemd integration\n\n")
+	b.WriteString(" — Go CLI application with logging and settings integration\n\n")
 
 	b.WriteString("This repository contains the ")
 	b.WriteString(appName)
-	b.WriteString(" service. It provides:\n")
+	b.WriteString(" CLI tool. It provides:\n")
 	b.WriteString("- A CLI using Kong\n")
-	b.WriteString("- A Unix RPC server (net/rpc over a Unix domain socket)\n")
-	b.WriteString("- An HTTP server you can extend with endpoints\n")
 	b.WriteString("- Structured logging with slog (Journald on Linux; Text to stdout on macOS)\n")
-	b.WriteString("- System data sampling (goroutine count, memory, CPU%)\n")
-	b.WriteString("- Systemd integration using takama/daemon\n")
-	b.WriteString("- Settings persistence\n")
+	b.WriteString("- Settings persistence via app_settings\n")
 	b.WriteString("- TeamCity CI setup\n\n")
 
 	b.WriteString("## Quick start\n")
@@ -341,7 +337,7 @@ func updateReadme(cwd, oldModule, newModule, newApp string) {
 	b.WriteString(" ./cmd\n")
 	b.WriteString("./dist/")
 	b.WriteString(appName)
-	b.WriteString(" run\n")
+	b.WriteString(" --help\n")
 	b.WriteString("```\n\n")
 
 	b.WriteString("Linux production build example:\n\n")
@@ -366,30 +362,12 @@ func updateReadme(cwd, oldModule, newModule, newApp string) {
 	b.WriteString("- Standard log keys: app, version, pid, user, component, error\n")
 	b.WriteString("- Set log level via CLI or environment\n\n")
 
-	b.WriteString("## RPC\n")
-	b.WriteString("- Unix domain socket: ")
-	b.WriteString(pick(os.Getenv("XDG_RUNTIME_DIR"), "/tmp"))
-	b.WriteString("/")
-	b.WriteString(appName)
-	b.WriteString("/")
-	b.WriteString(appName)
-	b.WriteString("-rpc.sock (0660 perms)\n")
-	b.WriteString("- Start server as part of daemon run path; client helpers dial per call and close\n\n")
-
-	b.WriteString("## HTTP\n")
-	b.WriteString("- HTTP server starts after daemon setup; add your endpoints as needed\n")
-	b.WriteString("- Health checks: /healthz and /ready endpoints are registered by default\n\n")
-
-	b.WriteString("## Systemd integration\n")
-	b.WriteString("- Install/remove/start/stop/status via CLI under the Systemd command group\n")
-	b.WriteString("- Uses takama/daemon to register the service\n\n")
-
 	b.WriteString("## Versioning\n")
 	b.WriteString("- Build info is injected via -ldflags into cmd/app/consts (Version, Commit, BuildDate)\n\n")
 
 	b.WriteString("## CI\n")
 	b.WriteString("- .teamcity/settings.kts contains a build that runs go mod tidy, go vet, go test -race, and a Linux/amd64 build with ldflags\n")
-	b.WriteString("- Optional Deploy configuration can use rsync/SSH and systemctl restart; set parameters as needed (dest_user, dest_host, dest_path)\n\n")
+	b.WriteString("- Optional Deploy configuration can use rsync/SSH; set parameters as needed (dest_user, dest_host, dest_path)\n\n")
 
 	content := b.String()
 	if err := os.WriteFile(readmePath, []byte(content), 0o644); err == nil {
@@ -451,8 +429,8 @@ func updateRunConfigurations(cwd, oldModule, newModule, newApp string) {
 			repl = reOldPkg.ReplaceAllString(repl, newModule)
 		}
 
-		// 3) Update output binary name for main app run config: build/service_template -> build/<appName>
-		repl = strings.ReplaceAll(repl, "build/service_template", "build/"+appName)
+		// 3) Update output binary name for main app run config: build/cli_app -> build/<appName>
+		repl = strings.ReplaceAll(repl, "build/cli_app", "build/"+appName)
 
 		if repl != orig {
 			_ = os.WriteFile(path, []byte(repl), 0o644)

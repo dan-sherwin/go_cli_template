@@ -5,7 +5,7 @@ import (
 	"os"
 	"os/user"
 
-	"scm.dev.dsherwin.net/dsherwin/go_service_template/cmd/app/consts"
+	"scm.dev.dsherwin.net/dsherwin/go_cli_template/cmd/app/consts"
 )
 
 func parseLevel(s string) slog.Level {

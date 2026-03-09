@@ -2,13 +2,14 @@ package app
 
 import (
 	"log/slog"
+	"os"
 )
 
 var LoggingLevel = "debug"
 
 func initLogger() {
 	lvl := parseLevel(LoggingLevel)
-	journaldMinLevel = lvl
-	logger := slog.New(&JournaldHandler{})
+	handler := slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: lvl})
+	logger := slog.New(handler)
 	setDefaultLogger(logger)
 }

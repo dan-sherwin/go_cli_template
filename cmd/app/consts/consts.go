@@ -1,6 +1,6 @@
 package consts
 
-const APPNAME = "service_template"
+const APPNAME = "cli_app"
 
 var (
 	Version   = "dev"
