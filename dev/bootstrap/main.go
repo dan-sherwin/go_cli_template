@@ -23,20 +23,40 @@ import (
 // Usage examples:
 //
 //	go run ./dev/bootstrap foo_bar
+//	go run ./dev/bootstrap foo_bar -module scm.dev.dsherwin.net/team/foo_bar
+//	go run ./dev/bootstrap foo_bar -settings=false
 //	go run ./dev/bootstrap foo_bar -dry-run
 func main() {
-	flagDryRun := flag.Bool("dry-run", false, "show planned changes without writing")
-	flag.Parse()
+	fs := flag.NewFlagSet(os.Args[0], flag.ContinueOnError)
+	fs.SetOutput(os.Stderr)
 
-	// Expect exactly one positional argument: the app name (also used as module path)
-	args := flag.Args()
-	if len(args) != 1 {
-		fmt.Fprintln(os.Stderr, "usage: go run ./dev/bootstrap <app_name> [-dry-run]")
+	flagDryRun := fs.Bool("dry-run", false, "show planned changes without writing")
+	flagApp := fs.String("app", "", "runtime app/binary name")
+	flagModule := fs.String("module", "", "Go module path")
+	flagSettings := fs.Bool("settings", true, "include DB-backed persistent settings support")
+
+	flagArgs, args, err := partitionBootstrapArgs(os.Args[1:])
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		fmt.Fprintln(os.Stderr, "usage: go run ./dev/bootstrap [base_name] [-app app_name] [-module module_path] [-settings=false] [-dry-run]")
 		os.Exit(2)
 	}
-	appName := args[0]
-	newModule := appName
-	newApp := appName
+	if err := fs.Parse(flagArgs); err != nil {
+		os.Exit(2)
+	}
+
+	if len(args) > 1 {
+		fmt.Fprintln(os.Stderr, "usage: go run ./dev/bootstrap [base_name] [-app app_name] [-module module_path] [-settings=false] [-dry-run]")
+		os.Exit(2)
+	}
+	baseName := pick(firstArg(args), "")
+	newApp := pick(*flagApp, baseName)
+	newModule := pick(*flagModule, newApp, baseName)
+	if newApp == "" || newModule == "" {
+		fmt.Fprintln(os.Stderr, "usage: go run ./dev/bootstrap [base_name] [-app app_name] [-module module_path] [-settings=false] [-dry-run]")
+		os.Exit(2)
+	}
+	includeSettings := *flagSettings
 
 	cwd, _ := os.Getwd()
 	gomodPath := filepath.Join(cwd, "go.mod")
@@ -60,6 +80,7 @@ func main() {
 	if newApp != "" {
 		plan = append(plan, fmt.Sprintf("Set APPNAME to: %s", newApp))
 	}
+	plan = append(plan, fmt.Sprintf("Include persistent settings: %t", includeSettings))
 	fmt.Println("Bootstrap plan:")
 	for _, p := range plan {
 		fmt.Println(" -", p)
@@ -86,6 +107,11 @@ func main() {
 		countFiles, countImports, err := rewriteImports(cwd, oldModule, newModule)
 		check(err, "rewrite imports")
 		fmt.Printf("Rewrote imports in %d files (%d import specs)\n", countFiles, countImports)
+	}
+
+	effectiveModule := oldModule
+	if newModule != "" {
+		effectiveModule = newModule
 	}
 
 	// 3) Update APPNAME in cmd/app/consts/consts.go
@@ -131,26 +157,26 @@ func main() {
 		}
 	}
 
-	// 5) Update README.md with new app/module info
-	updateReadme(cwd, oldModule, newModule, newApp)
+	// 5) Optionally remove persistent settings support
+	if !includeSettings {
+		check(stripSettingsSupport(cwd, effectiveModule), "remove persistent settings support")
+	}
 
-	// 6) Update GoLand run configurations under dev/runConfigurations
+	// 6) Update README.md with new app/module info
+	updateReadme(cwd, oldModule, newModule, newApp, includeSettings)
+
+	// 7) Update GoLand run configurations under dev/runConfigurations
 	updateRunConfigurations(cwd, oldModule, newModule, newApp)
 
-	// 7) Best-effort: run `go mod tidy` to settle dependencies after rewrite
+	// 8) Best-effort: run `go mod tidy` to settle dependencies after rewrite
 	if err := runGoModTidy(cwd); err != nil {
 		fmt.Println("Note: go mod tidy failed:", err)
 	}
 
-	// 8) Update .gormdb2struct.toml OutPackagePath to the correct module path
+	// 9) Update .gormdb2struct.toml OutPackagePath to the correct module path
 	gormConf := filepath.Join(cwd, ".gormdb2struct.toml")
 	if b, err := os.ReadFile(gormConf); err == nil {
 		orig := string(b)
-		// Determine effective module path
-		effectiveModule := oldModule
-		if newModule != "" {
-			effectiveModule = newModule
-		}
 		correct := fmt.Sprintf("OutPackagePath = \"%s/app/db\"", effectiveModule)
 		re := regexp.MustCompile(`(?m)^OutPackagePath\s*=\s*"[^"]*"`)
 		repl := re.ReplaceAllString(orig, correct)
@@ -161,7 +187,7 @@ func main() {
 		}
 	}
 
-	// 9) Update ci-local.sh and .golangci.yml if they exist
+	// 10) Update ci-local.sh and .golangci.yml if they exist
 	updateCIConfig(cwd, oldModule, newModule)
 
 	fmt.Println("Bootstrap completed successfully.")
@@ -290,7 +316,52 @@ func pick(vals ...string) string {
 	return ""
 }
 
-func updateReadme(cwd, oldModule, newModule, newApp string) {
+func partitionBootstrapArgs(args []string) ([]string, []string, error) {
+	var flagArgs []string
+	var positionalArgs []string
+
+	flagsWithValues := map[string]bool{
+		"-app":    true,
+		"-module": true,
+	}
+
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		if arg == "--" {
+			positionalArgs = append(positionalArgs, args[i+1:]...)
+			break
+		}
+		if !strings.HasPrefix(arg, "-") || arg == "-" {
+			positionalArgs = append(positionalArgs, arg)
+			continue
+		}
+
+		flagArgs = append(flagArgs, arg)
+		flagName := arg
+		if idx := strings.Index(arg, "="); idx >= 0 {
+			flagName = arg[:idx]
+		}
+		if !flagsWithValues[flagName] || strings.Contains(arg, "=") {
+			continue
+		}
+		if i+1 >= len(args) {
+			return nil, nil, fmt.Errorf("flag %s requires a value", flagName)
+		}
+		i++
+		flagArgs = append(flagArgs, args[i])
+	}
+
+	return flagArgs, positionalArgs, nil
+}
+
+func firstArg(args []string) string {
+	if len(args) == 0 {
+		return ""
+	}
+	return args[0]
+}
+
+func updateReadme(cwd, oldModule, newModule, newApp string, includeSettings bool) {
 	readmePath := filepath.Join(cwd, "README.md")
 	if _, err := os.Stat(readmePath); err != nil {
 		// README might not exist; best-effort
@@ -313,20 +384,24 @@ func updateReadme(cwd, oldModule, newModule, newApp string) {
 
 	// Construct a brand new README.md that is specific to the app, with no template mentions
 	ldflagsVersion := effectiveModule + "/cmd/app/consts.Version"
-	ldflagsCommit := effectiveModule + "/cmd/app/consts.Commit"
-	ldflagsBuildDate := effectiveModule + "/cmd/app/consts.BuildDate"
 
 	var b strings.Builder
 	b.WriteString("# ")
 	b.WriteString(appName)
-	b.WriteString(" — Go CLI application with logging and settings integration\n\n")
+	if includeSettings {
+		b.WriteString(" — Go CLI application with logging and settings integration\n\n")
+	} else {
+		b.WriteString(" — Go CLI application with logging integration\n\n")
+	}
 
 	b.WriteString("This repository contains the ")
 	b.WriteString(appName)
 	b.WriteString(" CLI tool. It provides:\n")
 	b.WriteString("- A CLI using Kong\n")
-	b.WriteString("- Structured logging with slog (Journald on Linux; Text to stdout on macOS)\n")
-	b.WriteString("- Settings persistence via app_settings\n")
+	b.WriteString("- Structured logging with slog to stderr\n")
+	if includeSettings {
+		b.WriteString("- Settings persistence via app_settings\n")
+	}
 	b.WriteString("- TeamCity CI setup\n\n")
 
 	b.WriteString("## Quick start\n")
@@ -345,25 +420,35 @@ func updateReadme(cwd, oldModule, newModule, newApp string) {
 	b.WriteString("GOOS=linux GOARCH=amd64 CGO_ENABLED=0 \\\n")
 	b.WriteString("  go build -ldflags \"-X '")
 	b.WriteString(ldflagsVersion)
-	b.WriteString("=0.1.0' -X '")
-	b.WriteString(ldflagsCommit)
-	b.WriteString("=dev' -X '")
-	b.WriteString(ldflagsBuildDate)
-	b.WriteString("=$(date -u +%Y-%m-%dT%H:%M:%SZ)'\" -o ./dist/")
+	b.WriteString("=0.1.0'\" -o ./dist/")
 	b.WriteString(appName)
 	b.WriteString(" ./cmd\n")
 	b.WriteString("```\n\n")
 
-	b.WriteString("The binary exposes a CLI with commands registered under cmd/app/commands. See internal/foo for examples of adding a command and a setting.\n\n")
+	b.WriteString("The binary exposes a CLI with commands registered under cmd/app/commands.")
+	if includeSettings {
+		b.WriteString(" See internal/foo for examples of adding a command and a setting.\n\n")
+	} else {
+		b.WriteString(" See internal/foo for an example command.\n\n")
+	}
+
+	b.WriteString("## Settings\n")
+	if includeSettings {
+		b.WriteString("- Persistent settings are stored under the user's config directory in an app-specific folder.\n")
+	}
+	b.WriteString("- The CLI does not change the working directory on startup, so relative paths continue to resolve from the shell's current directory.\n\n")
 
 	b.WriteString("## Logging\n")
-	b.WriteString("- Linux: slog handler writes to journald (see cmd/app/logger_linux.go)\n")
-	b.WriteString("- macOS: slog uses TextHandler to stdout (see cmd/app/logger_darwin.go)\n")
+	b.WriteString("- slog uses TextHandler to stderr\n")
 	b.WriteString("- Standard log keys: app, version, pid, user, component, error\n")
-	b.WriteString("- Set log level via CLI or environment\n\n")
+	if includeSettings {
+		b.WriteString("- Set log level via CLI or saved settings\n\n")
+	} else {
+		b.WriteString("- Set log level via CLI\n\n")
+	}
 
 	b.WriteString("## Versioning\n")
-	b.WriteString("- Build info is injected via -ldflags into cmd/app/consts (Version, Commit, BuildDate)\n\n")
+	b.WriteString("- Version is injected via -ldflags into cmd/app/consts.Version\n\n")
 
 	b.WriteString("## CI\n")
 	b.WriteString("- .teamcity/settings.kts contains a build that runs go mod tidy, go vet, go test -race, and a Linux/amd64 build with ldflags\n")
@@ -373,6 +458,95 @@ func updateReadme(cwd, oldModule, newModule, newApp string) {
 	if err := os.WriteFile(readmePath, []byte(content), 0o644); err == nil {
 		fmt.Println("Updated README.md")
 	}
+}
+
+func stripSettingsSupport(cwd, modulePath string) error {
+	cliHandlerPath := filepath.Join(cwd, "cmd", "app", "cli_handler.go")
+	if err := os.WriteFile(cliHandlerPath, []byte(renderCLIHandlerWithoutSettings(modulePath)), 0o644); err != nil {
+		return err
+	}
+
+	setupPath := filepath.Join(cwd, "cmd", "app", "setup.go")
+	if err := os.WriteFile(setupPath, []byte(renderSetupWithoutSettings(modulePath)), 0o644); err != nil {
+		return err
+	}
+
+	fooSettingsPath := filepath.Join(cwd, "internal", "foo", "settings.go")
+	if err := os.Remove(fooSettingsPath); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+
+	fmt.Println("Removed persistent settings integration")
+	return nil
+}
+
+func renderCLIHandlerWithoutSettings(modulePath string) string {
+	return fmt.Sprintf(`package app
+
+import (
+	"os"
+
+	"%s/cmd/app/consts"
+
+	"github.com/alecthomas/kong"
+	"github.com/willabides/kongplete"
+)
+
+type (
+	LoggingConfig struct {
+		Level string %s
+	}
+	CLIConfig struct {
+		Logging            LoggingConfig                   %s
+		Commands
+		InstallCompletions kongplete.InstallCompletions %s
+	}
+)
+
+var (
+	CLICommand *kong.Context
+	cliConfig  CLIConfig
+	vars       = kong.Vars{}
+)
+
+func processCLI() {
+	vars["logging_level"] = LoggingLevel
+	parser := kong.Must(&cliConfig,
+		kong.Name(consts.APPNAME),
+		kong.Description(consts.APPNAME+" application"),
+		kong.ShortUsageOnError(),
+		kong.ConfigureHelp(kong.HelpOptions{
+			Compact: true,
+			Summary: true,
+		}),
+		vars,
+	)
+
+	kongplete.Complete(parser)
+	var err error
+	CLICommand, err = parser.Parse(os.Args[1:])
+	parser.FatalIfErrorf(err)
+	postParseProcessing(CLICommand, &cliConfig)
+}
+`, modulePath, "`enum:\"debug,info,warn,error\" default:\"${logging_level}\" help:\"debug, info, warn, error\" group:\"logging\"`", "`embed:\"\" prefix:\"logging.\"`", "`cmd:\"\" name:\"completionscript\" help:\"Install shell completions (bash|zsh|fish).\" hidden:\"\"`")
+}
+
+func renderSetupWithoutSettings(modulePath string) string {
+	return fmt.Sprintf(`package app
+
+import (
+	"github.com/dan-sherwin/go-utilities"
+	"%s/internal/foo"
+)
+
+func Setup() {
+	initLogger()
+	utilities.MergeInto(vars, foo.CommandVars())
+	processCLI()
+	LoggingLevel = cliConfig.Logging.Level
+	initLogger()
+}
+`, modulePath)
 }
 
 // updateRunConfigurations updates IntelliJ GoLand runConfigurations to reflect the new module/app names.

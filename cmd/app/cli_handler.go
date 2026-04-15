@@ -11,9 +11,13 @@ import (
 )
 
 type (
+	LoggingConfig struct {
+		Level string `enum:"debug,info,warn,error" default:"${logging_level}" help:"debug, info, warn, error" group:"logging"`
+	}
 	CLIConfig struct {
-		app_settings.SettingsDef
+		Logging LoggingConfig `embed:"" prefix:"logging."`
 		Commands
+		Settings           app_settings.SettingsCommand `cmd:"" help:"Settings" group:"App Settings"`
 		InstallCompletions kongplete.InstallCompletions `cmd:"" name:"completionscript" help:"Install shell completions (bash|zsh|fish)." hidden:""`
 	}
 )

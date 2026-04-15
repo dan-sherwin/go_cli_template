@@ -30,8 +30,7 @@ func init() {
 }
 
 func Setup() {
-	setWorkingDir()
-	slog.Debug("working directory set")
+	initLogger()
 
 	// Check if help or completions are requested to avoid creating settings DB
 	skipSettings := false
@@ -48,7 +47,12 @@ func Setup() {
 			vars[k] = v
 		}
 	} else {
-		if err := app_settings.Setup(consts.APPNAME+".db", app_settings.SettingsOptions{
+		settingsPath, err := settingsFilePath()
+		if err != nil {
+			slog.Error("Failed to resolve settings path", slog.String("error", err.Error()))
+			os.Exit(1)
+		}
+		if err := app_settings.Setup(settingsPath, app_settings.SettingsOptions{
 			KongVars: &vars,
 		}); err != nil {
 			slog.Error("Failed to setup settings", slog.String("error", err.Error()))
@@ -59,18 +63,16 @@ func Setup() {
 	processCLI()
 	LoggingLevel = cliConfig.Logging.Level
 	initLogger()
-	slog.Info("build info", slog.String("version", consts.Version), slog.String("commit", consts.Commit), slog.String("buildDate", consts.BuildDate))
 }
 
-func setWorkingDir() {
-	ex, err := os.Executable()
+func settingsFilePath() (string, error) {
+	configDir, err := os.UserConfigDir()
 	if err != nil {
-		slog.Error("cannot resolve executable path", slog.String("error", err.Error()))
-		os.Exit(1)
+		return "", fmt.Errorf("resolve user config dir: %w", err)
 	}
-	exPath := filepath.Dir(ex)
-	if err := os.Chdir(exPath); err != nil {
-		slog.Error("chdir failed", slog.String("path", exPath), slog.String("error", err.Error()))
-		os.Exit(1)
+	appConfigDir := filepath.Join(configDir, consts.APPNAME)
+	if err := os.MkdirAll(appConfigDir, 0o755); err != nil {
+		return "", fmt.Errorf("create config dir %s: %w", appConfigDir, err)
 	}
+	return filepath.Join(appConfigDir, "settings.db"), nil
 }

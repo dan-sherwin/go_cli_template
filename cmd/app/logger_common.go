@@ -24,14 +24,14 @@ func parseLevel(s string) slog.Level {
 }
 
 func setDefaultLogger(base *slog.Logger) {
-	user, _ := user.Current()
-	child := base.With(
+	attrs := []any{
 		slog.Int("pid", os.Getpid()),
-		slog.String("user", user.Username),
 		slog.String("app", consts.APPNAME),
 		slog.String("version", consts.Version),
-		slog.String("commit", consts.Commit),
-		slog.String("buildDate", consts.BuildDate),
-	)
+	}
+	if currentUser, err := user.Current(); err == nil {
+		attrs = append(attrs, slog.String("user", currentUser.Username))
+	}
+	child := base.With(attrs...)
 	slog.SetDefault(child)
 }

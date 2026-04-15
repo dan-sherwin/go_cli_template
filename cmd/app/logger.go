@@ -5,11 +5,11 @@ import (
 	"os"
 )
 
-var LoggingLevel = "debug"
+var LoggingLevel = "info"
 
 func initLogger() {
 	lvl := parseLevel(LoggingLevel)
-	handler := slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: lvl})
+	handler := slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: lvl})
 	logger := slog.New(handler)
 	setDefaultLogger(logger)
 }

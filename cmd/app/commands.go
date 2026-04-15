@@ -7,7 +7,6 @@ import (
 
 type (
 	Commands struct {
-		BuildInfoCommandDef
 		foo.FooCommandDef
 	}
 )

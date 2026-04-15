@@ -4,8 +4,8 @@ Template repository URL: http://scm.dev.dsherwin.net/dsherwin/go_cli_template
 
 This repository is a reusable template for building Go CLI applications. It provides:
 - CLI commands via Kong
-- Structured logging with slog (Journald on Linux; Text to stdout on macOS)
-- Settings persistence via app_settings
+- Structured logging with slog to stderr
+- Optional settings persistence via app_settings
 - TeamCity CI setup
 - A bootstrap tool to safely rename the module and app for a new project
 
@@ -18,12 +18,18 @@ Run the bootstrap helper to safely rename the module and runtime app name.
 Examples:
 - Create a new app named your_app (sets both module path and APPNAME to your_app):
   go run ./dev/bootstrap your_app
+- Create a new app but set an explicit module path:
+  go run ./dev/bootstrap your_app -module scm.dev.dsherwin.net/yourteam/your_app
+- Create a new app without DB-backed settings support:
+  go run ./dev/bootstrap your_app -settings=false
 - Preview planned changes without modifying files:
   go run ./dev/bootstrap your_app -dry-run
 
 What the bootstrap tool does:
 - Updates go.mod module path and rewrites Go imports that reference the old module path (AST-safe).
 - Sets const APPNAME in cmd/app/consts/consts.go.
+- Lets you override the Go module path independently from the runtime app name.
+- Optionally removes the DB-backed settings integration from the generated app.
 - Updates .teamcity/settings.kts:
   - param("app.name", "...")
   - the project description ("CI for ...")
@@ -48,14 +54,17 @@ After bootstrapping:
 
 The binary exposes a CLI with commands registered under cmd/app/commands. See internal/foo for examples of adding a command and a setting.
 
+## Settings
+- When enabled, persistent settings are stored under the user's config directory in an app-specific folder.
+- The CLI does not change the working directory on startup, so relative paths continue to resolve from the shell's current directory.
+
 ## Logging
-- Linux: slog handler writes to journald via cmd/app/logger_linux.go
-- macOS: slog uses TextHandler to stdout via cmd/app/logger_darwin.go
+- slog uses TextHandler to stderr
 - Standard log keys: app, version, pid, user, component, error
-- Set log level via CLI or settings (LOG_LEVEL env can override if you wire it)
+- Set log level via CLI or saved settings when settings support is enabled
 
 ## Versioning
-- Build info is injected via -ldflags into cmd/app/consts (Version, Commit, BuildDate) and shown by the hidden buildinfo command
+- Version is injected via -ldflags into cmd/app/consts.Version
 
 ## TeamCity CI/CD
 - .teamcity/settings.kts contains a Build configuration:
@@ -65,5 +74,3 @@ The binary exposes a CLI with commands registered under cmd/app/commands. See in
 - Keep runtime app name centralized in cmd/app/consts/consts.go (APPNAME), default is "cli_app".
 - An example package exists at internal/foo to demonstrate settings and commands integration.
 - Prefer the bootstrap tool to rename this template rather than search/replace.
-
-
