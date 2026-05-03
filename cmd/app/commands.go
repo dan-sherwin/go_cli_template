@@ -8,6 +8,7 @@ import (
 type (
 	Commands struct {
 		foo.FooCommandDef
+		Completions CompletionsCommandDef `cmd:"" name:"autoCompletions" help:"Manage shell completions"`
 	}
 )
 

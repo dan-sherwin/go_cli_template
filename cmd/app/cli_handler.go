@@ -17,8 +17,7 @@ type (
 	CLIConfig struct {
 		Logging LoggingConfig `embed:"" prefix:"logging."`
 		Commands
-		Settings           app_settings.SettingsCommand `cmd:"" help:"Settings" group:"App Settings"`
-		InstallCompletions kongplete.InstallCompletions `cmd:"" name:"completionscript" help:"Install shell completions (bash|zsh|fish)." hidden:""`
+		Settings app_settings.SettingsCommand `cmd:"" help:"Settings" group:"App Settings"`
 	}
 )
 
