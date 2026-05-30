@@ -398,8 +398,9 @@ func updateReadme(cwd, oldModule, newModule, newApp string, includeSettings bool
 	b.WriteString(appName)
 	b.WriteString(" CLI tool. It provides:\n")
 	b.WriteString("- A CLI using Kong\n")
-	b.WriteString("- Structured logging with slog to stderr\n")
+	b.WriteString("- Application logging through github.com/dan-sherwin/go-applog\n")
 	if includeSettings {
+		b.WriteString("- Runtime logging/settings integration through github.com/dan-sherwin/go-app-runtime\n")
 		b.WriteString("- Settings persistence via app_settings\n")
 	}
 	b.WriteString("- TeamCity CI setup\n\n")
@@ -439,12 +440,17 @@ func updateReadme(cwd, oldModule, newModule, newApp string, includeSettings bool
 	b.WriteString("- The CLI does not change the working directory on startup, so relative paths continue to resolve from the shell's current directory.\n\n")
 
 	b.WriteString("## Logging\n")
-	b.WriteString("- slog uses TextHandler to stderr\n")
-	b.WriteString("- Standard log keys: app, version, pid, user, component, error\n")
+	b.WriteString("- Use `applog.Info`, `applog.Warn`, `applog.Error`, `applog.Debug`, and `applog.Debug2` through `applog.Debug5` in CLI code.\n")
 	if includeSettings {
-		b.WriteString("- Set log level via CLI or saved settings\n\n")
+		b.WriteString("- `go-applog` owns logger setup; `go-app-runtime` owns the `log_level` setting when settings support is enabled.\n")
 	} else {
-		b.WriteString("- Set log level via CLI\n\n")
+		b.WriteString("- `go-applog` owns logger setup.\n")
+	}
+	b.WriteString("- Standard log keys include app, version, commit, buildDate, pid, user, and error.\n")
+	if includeSettings {
+		b.WriteString("- Set log level with `--logging.level` or the saved `log_level` setting\n\n")
+	} else {
+		b.WriteString("- Set log level with `--logging.level`\n\n")
 	}
 
 	b.WriteString("## Versioning\n")
@@ -510,7 +516,6 @@ var (
 )
 
 func processCLI() {
-	vars["logging_level"] = LoggingLevel
 	parser := kong.Must(&cliConfig,
 		kong.Name(consts.APPNAME),
 		kong.Description(consts.APPNAME+" application"),
@@ -528,25 +533,45 @@ func processCLI() {
 	parser.FatalIfErrorf(err)
 	postParseProcessing(CLICommand, &cliConfig)
 }
-`, modulePath, "`enum:\"debug,info,warn,error\" default:\"${logging_level}\" help:\"debug, info, warn, error\" group:\"logging\"`", "`embed:\"\" prefix:\"logging.\"`", "`cmd:\"\" name:\"completionscript\" help:\"Install shell completions (bash|zsh|fish).\" hidden:\"\"`")
+`, modulePath, "`enum:\"error,warn,info,debug,debug2,debug3,debug4,debug5\" default:\"${logging_level}\" help:\"error, warn, info, debug, debug2, debug3, debug4, debug5\" group:\"logging\"`", "`embed:\"\" prefix:\"logging.\"`", "`cmd:\"\" name:\"completionscript\" help:\"Install shell completions (bash|zsh|fish).\" hidden:\"\"`")
 }
 
 func renderSetupWithoutSettings(modulePath string) string {
 	return fmt.Sprintf(`package app
 
 import (
-	"github.com/dan-sherwin/go-utilities"
+	"os"
+
+	"%s/cmd/app/consts"
 	"%s/internal/foo"
+
+	"github.com/dan-sherwin/go-applog"
+	"github.com/dan-sherwin/go-utilities"
 )
 
+func init() {
+	applog.Setup(applog.SetupOptions{
+		AppName:   consts.APPNAME,
+		Version:   consts.Version,
+		Commit:    consts.Commit,
+		BuildDate: consts.BuildDate,
+		Output:    os.Stderr,
+		Verbose:   true,
+	})
+	_ = applog.SetLevel(applog.LevelInfo)
+}
+
 func Setup() {
-	initLogger()
+	vars["logging_level"] = applog.Level()
+	vars[applog.SettingLogLevel] = applog.Level()
 	utilities.MergeInto(vars, foo.CommandVars())
 	processCLI()
-	LoggingLevel = cliConfig.Logging.Level
-	initLogger()
+	if err := applog.SetLevel(cliConfig.Logging.Level); err != nil {
+		applog.Error("Failed to apply logging level", applog.String("level", cliConfig.Logging.Level), applog.String("error", err.Error()))
+		os.Exit(1)
+	}
 }
-`, modulePath)
+`, modulePath, modulePath)
 }
 
 // updateRunConfigurations updates IntelliJ GoLand runConfigurations to reflect the new module/app names.

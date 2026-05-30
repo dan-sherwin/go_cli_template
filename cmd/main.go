@@ -1,7 +1,7 @@
 package main
 
 import (
-	"log/slog"
+	"github.com/dan-sherwin/go-applog"
 	"os"
 
 	"scm.dev.dsherwin.net/dsherwin/go_cli_template/cmd/app"
@@ -10,7 +10,7 @@ import (
 func main() {
 	app.Setup()
 	if err := app.CLICommand.Run(); err != nil {
-		slog.Error("Error running command", "error", err)
+		applog.Error("Error running command", "error", err)
 		os.Exit(1)
 	}
 }

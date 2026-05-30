@@ -4,7 +4,8 @@ Template repository URL: http://scm.dev.dsherwin.net/dsherwin/go_cli_template
 
 This repository is a reusable template for building Go CLI applications. It provides:
 - CLI commands via Kong
-- Structured logging with slog to stderr
+- Application logging through github.com/dan-sherwin/go-applog
+- Runtime logging/settings integration through github.com/dan-sherwin/go-app-runtime when settings are enabled
 - Optional settings persistence via app_settings
 - TeamCity CI setup
 - A bootstrap tool to safely rename the module and app for a new project
@@ -59,9 +60,10 @@ The binary exposes a CLI with commands registered under cmd/app/commands. See in
 - The CLI does not change the working directory on startup, so relative paths continue to resolve from the shell's current directory.
 
 ## Logging
-- slog uses TextHandler to stderr
-- Standard log keys: app, version, pid, user, component, error
-- Set log level via CLI or saved settings when settings support is enabled
+- Use `applog.Info`, `applog.Warn`, `applog.Error`, `applog.Debug`, and `applog.Debug2` through `applog.Debug5` in CLI code.
+- `go-applog` owns logger setup; `go-app-runtime` owns the `log_level` setting when settings support is enabled.
+- Standard log keys include app, version, commit, buildDate, pid, user, and error.
+- Set log level with `--logging.level` or saved settings when settings support is enabled.
 
 ## Versioning
 - Version is injected via -ldflags into cmd/app/consts.Version
